@@ -5,6 +5,8 @@
 
 namespace hearth {
 
+    class VulkanSwapchain;
+
     class VulkanDevice;
     class VulkanPipeline;
     class VulkanRenderTarget;
@@ -50,6 +52,9 @@ namespace hearth {
         VulkanDevice&   m_Device;
         VkCommandBuffer m_Cmd = VK_NULL_HANDLE;
         u32             m_ImageIndex = 0;
+        VulkanSwapchain* m_PassSwapchain = nullptr;   // the open target-less pass's chain
+        u32             m_PassImage = 0;
+        bool*           m_PassTouched = nullptr;
 
         VulkanPipeline*     m_BoundPipeline = nullptr;
         VulkanRenderTarget* m_CurrentTarget = nullptr;

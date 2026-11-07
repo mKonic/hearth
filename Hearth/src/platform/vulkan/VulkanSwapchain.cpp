@@ -8,8 +8,8 @@ namespace hearth {
 
     VulkanSwapchain::VulkanSwapchain(VulkanDevice& device, VkSurfaceKHR surface,
                                      u32 width, u32 height, bool vsync,
-                                     Format depthFormat, u32 samples)
-        : m_Device(device), m_Surface(surface), m_VSync(vsync), m_DepthFormat(depthFormat),
+                                     Format depthFormat, u32 samples, bool transparent)
+        : m_Device(device), m_Surface(surface), m_VSync(vsync), m_Transparent(transparent), m_DepthFormat(depthFormat),
           m_Samples(device.Caps().SupportedSamples(samples ? samples : 1)) {
         if (m_Samples != (samples ? samples : 1))
             HEARTH_WARN("the swapchain asked for {}x MSAA; using {}x", samples, m_Samples);
@@ -65,6 +65,17 @@ namespace hearth {
         if (width == 0 || height == 0) { m_Width = width; m_Height = height; return; }
 
         vkb::SwapchainBuilder builder{ m_Device.Physical(), m_Device.Raw(), m_Surface };
+        if (m_Transparent) {
+            VkSurfaceCapabilitiesKHR caps{};
+            if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_Device.Physical(), m_Surface, &caps) == VK_SUCCESS) {
+                if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR)
+                    builder.set_composite_alpha_flags(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+                else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+                    builder.set_composite_alpha_flags(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
+                else
+                    HEARTH_WARN("the surface supports no transparent composite alpha; it presents opaque");
+            }
+        }
 
         // UNORM, not SRGB. An SRGB swapchain makes the hardware encode on write, which
         // double-encodes anything already authored in sRGB -- the common case for 2D art. A

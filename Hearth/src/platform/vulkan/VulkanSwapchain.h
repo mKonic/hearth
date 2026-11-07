@@ -11,8 +11,10 @@ namespace hearth {
 
     class VulkanSwapchain final : public Swapchain {
     public:
+        // transparent: the window shows through where the image's alpha is below one (composite
+        // alpha pre-multiplied, else inherit, where the surface supports it).
         VulkanSwapchain(VulkanDevice& device, VkSurfaceKHR surface, u32 width, u32 height, bool vsync,
-                        Format depthFormat, u32 samples);
+                        Format depthFormat, u32 samples, bool transparent = false);
         ~VulkanSwapchain() override;
 
         u32 Width()  const override { return m_Width; }
@@ -59,6 +61,7 @@ namespace hearth {
         VkFormat       m_Format    = VK_FORMAT_UNDEFINED;
         u32  m_Width = 0, m_Height = 0;
         bool m_VSync = true;
+        bool m_Transparent = false;
         Format m_DepthFormat = Format::Undefined;
         u32  m_Samples = 1;
         OwnedImage m_Msaa;

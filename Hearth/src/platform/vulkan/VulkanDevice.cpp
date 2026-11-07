@@ -60,6 +60,7 @@ namespace hearth {
         if (m_Device) vkDeviceWaitIdle(m_Device);
         SavePipelineCache();
         if (m_PipelineCache) vkDestroyPipelineCache(m_Device, m_PipelineCache, nullptr);
+        while (!m_Extras.empty()) RemovePresentSurface(m_Extras.back().get());
         m_Swapchain.reset();
         DestroyFrames();
         for (auto& [key, sampler] : m_Samplers) vkDestroySampler(m_Device, sampler, nullptr);
@@ -872,6 +873,29 @@ namespace hearth {
             }
         }
 
+        // The extra windows: an image of each that can take one. Out of date: rebuilt, and that
+        // window sits this frame out.
+        for (auto& extra : m_Extras) {
+            extra->acquired = false;
+            extra->touched = false;
+            if (!extra->chain || !extra->chain->Valid()) continue;
+            const VkResult r = vkAcquireNextImageKHR(m_Device, extra->chain->Raw(), UINT64_MAX,
+                                                     extra->imageAvailable[m_FrameIndex], VK_NULL_HANDLE,
+                                                     &extra->imageIndex);
+            if (r == VK_ERROR_OUT_OF_DATE_KHR) {
+                u32 width = 0, height = 0;
+                extra->surface->FramebufferSize(width, height);
+                extra->chain->Resize(width, height);
+                continue;
+            }
+            if (r == VK_ERROR_DEVICE_LOST) { ReportDeviceLost("vkAcquireNextImageKHR"); return nullptr; }
+            if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
+                HEARTH_WARN("vkAcquireNextImageKHR (extra window): {}", VkResultName(r));
+                continue;
+            }
+            extra->acquired = true;
+        }
+
         HEARTH_VK_CHECK(vkResetFences(m_Device, 1, &frame.inFlight));
         HEARTH_VK_CHECK(vkResetCommandBuffer(frame.cmd, 0));
 
@@ -923,22 +947,40 @@ namespace hearth {
                          VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, colour);
         }
 
+        // Every acquired extra image leaves presentable too, drawn into or not.
+        for (auto& extra : m_Extras) {
+            if (!extra->acquired) continue;
+            const VkImageSubresourceRange colour{ VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+            ImageBarrier(frame.cmd, extra->chain->Image(extra->imageIndex),
+                         extra->touched ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                         VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, colour);
+        }
+
         HEARTH_VK_CHECK(vkEndCommandBuffer(frame.cmd));
         m_CommandList->End();
 
-        const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        VkSemaphore renderFinished = m_Swapchain ? m_Swapchain->RenderFinished(m_ImageIndex)
-                                                 : VK_NULL_HANDLE;
+        // One submit waits for every acquired image and signals each one's render-finished.
+        std::vector<VkSemaphore> waits, signals;
+        std::vector<VkPipelineStageFlags> waitStages;
+        if (m_Swapchain) {
+            waits.push_back(frame.imageAvailable);
+            signals.push_back(m_Swapchain->RenderFinished(m_ImageIndex));
+        }
+        for (auto& extra : m_Extras) {
+            if (!extra->acquired) continue;
+            waits.push_back(extra->imageAvailable[m_FrameIndex]);
+            signals.push_back(extra->chain->RenderFinished(extra->imageIndex));
+        }
+        waitStages.assign(waits.size(), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
         VkSubmitInfo submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = &frame.cmd;
-        if (m_Swapchain) {
-            submit.waitSemaphoreCount = 1;
-            submit.pWaitSemaphores = &frame.imageAvailable;
-            submit.pWaitDstStageMask = &waitStage;
-            submit.signalSemaphoreCount = 1;
-            submit.pSignalSemaphores = &renderFinished;
-        }
+        submit.waitSemaphoreCount = static_cast<u32>(waits.size());
+        submit.pWaitSemaphores = waits.data();
+        submit.pWaitDstStageMask = waitStages.data();
+        submit.signalSemaphoreCount = static_cast<u32>(signals.size());
+        submit.pSignalSemaphores = signals.data();
         HEARTH_VK_CHECK(vkQueueSubmit(m_GraphicsQueue, 1, &submit, frame.inFlight));
 
         if (capture) {
@@ -955,15 +997,37 @@ namespace hearth {
         }
 
         if (m_Swapchain) {
-            VkSwapchainKHR chain = m_Swapchain->Raw();
+            std::vector<VkSwapchainKHR> chains{ m_Swapchain->Raw() };
+            std::vector<u32> indices{ m_ImageIndex };
+            std::vector<ExtraSurface*> presentedExtras;
+            for (auto& extra : m_Extras) {
+                if (!extra->acquired) continue;
+                chains.push_back(extra->chain->Raw());
+                indices.push_back(extra->imageIndex);
+                presentedExtras.push_back(extra.get());
+            }
+            std::vector<VkResult> results(chains.size(), VK_SUCCESS);
             VkPresentInfoKHR present{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
-            present.waitSemaphoreCount = 1;
-            present.pWaitSemaphores = &renderFinished;
-            present.swapchainCount = 1;
-            present.pSwapchains = &chain;
-            present.pImageIndices = &m_ImageIndex;
+            present.waitSemaphoreCount = static_cast<u32>(signals.size());
+            present.pWaitSemaphores = signals.data();
+            present.swapchainCount = static_cast<u32>(chains.size());
+            present.pSwapchains = chains.data();
+            present.pImageIndices = indices.data();
+            present.pResults = results.data();
 
-            const VkResult presented = vkQueuePresentKHR(m_GraphicsQueue, &present);
+            const VkResult whole = vkQueuePresentKHR(m_GraphicsQueue, &present);
+            const VkResult presented = chains.size() > 1 ? results[0] : whole;
+            // An extra window that went out of date (resized) is rebuilt for the next frame.
+            for (size_t i = 0; i < presentedExtras.size(); ++i) {
+                const VkResult r = results[i + 1];
+                if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) {
+                    ExtraSurface& extra = *presentedExtras[i];
+                    u32 width = 0, height = 0;
+                    extra.surface->FramebufferSize(width, height);
+                    if (r == VK_ERROR_OUT_OF_DATE_KHR || width != extra.chain->Width() || height != extra.chain->Height())
+                        extra.chain->Resize(width, height);
+                }
+            }
             // SUBOPTIMAL alone is not a reason to rebuild: Android reports it on every present
             // while the compositor rotates for us (an IDENTITY preTransform on a turned
             // display), and rebuilding would not change that. Rebuild when the size moved.
@@ -1045,6 +1109,62 @@ namespace hearth {
         // it, so the chain is rebuilt whole rather than resized.
         if (!BuildSwapchain()) return;
         m_SurfaceGone = false;
+    }
+
+    // --- extra windows ----------------------------------------------------------------------------
+
+    VulkanDevice::ExtraSurface::~ExtraSurface() = default;
+    u32 VulkanDevice::ExtraSurface::Width() const { return chain ? chain->Width() : 0; }
+    u32 VulkanDevice::ExtraSurface::Height() const { return chain ? chain->Height() : 0; }
+
+    PresentSurface* VulkanDevice::AddPresentSurface(Surface& surface, bool transparent) {
+        if (!m_Ok || m_DeviceLost) return nullptr;
+        auto extra = std::make_unique<ExtraSurface>();
+        extra->surface = &surface;
+        const VkResult created = surface.CreateVulkanSurface(m_Instance, &extra->vk);
+        if (created != VK_SUCCESS) {
+            HEARTH_ERROR("could not create an extra presentation surface: {}", VkResultName(created));
+            return nullptr;
+        }
+        VkBool32 supported = VK_FALSE;
+        vkGetPhysicalDeviceSurfaceSupportKHR(m_Physical, m_GraphicsFamily, extra->vk, &supported);
+        if (!supported) {
+            HEARTH_ERROR("the graphics queue cannot present to the extra surface");
+            vkDestroySurfaceKHR(m_Instance, extra->vk, nullptr);
+            return nullptr;
+        }
+        u32 width = 0, height = 0;
+        surface.FramebufferSize(width, height);
+        extra->chain = std::make_unique<VulkanSwapchain>(*this, extra->vk, width, height, m_VSync,
+                                                         m_SwapchainDepth, m_SwapchainSamples, transparent);
+        if (m_Swapchain && extra->chain->VkColorFormat() != m_Swapchain->VkColorFormat())
+            HEARTH_WARN("the extra window's swapchain format differs from the main one's; pipelines "
+                        "built for the main swapchain will not match it");
+        VkSemaphoreCreateInfo info{ VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
+        extra->imageAvailable.resize(m_Frames.size());
+        for (auto& sem : extra->imageAvailable) HEARTH_VK_CHECK(vkCreateSemaphore(m_Device, &info, nullptr, &sem));
+        m_Extras.push_back(std::move(extra));
+        return m_Extras.back().get();
+    }
+
+    void VulkanDevice::RemovePresentSurface(PresentSurface* surface) {
+        auto it = std::find_if(m_Extras.begin(), m_Extras.end(), [&](const auto& e) { return e.get() == surface; });
+        if (it == m_Extras.end()) return;
+        HEARTH_ASSERT(!m_FrameOpen, "RemovePresentSurface inside an open frame");
+        if (m_Device) vkDeviceWaitIdle(m_Device);
+        ExtraSurface& extra = **it;
+        extra.chain.reset();
+        for (VkSemaphore sem : extra.imageAvailable) vkDestroySemaphore(m_Device, sem, nullptr);
+        if (extra.vk) vkDestroySurfaceKHR(m_Instance, extra.vk, nullptr);
+        m_Extras.erase(it);
+    }
+
+    void VulkanDevice::ResizePresentSurface(PresentSurface* surface, u32 width, u32 height) {
+        for (auto& extra : m_Extras)
+            if (extra.get() == surface && extra->chain) {
+                if (m_Device) vkDeviceWaitIdle(m_Device);
+                extra->chain->Resize(width, height);
+            }
     }
 
     const char* DeviceErrorName(DeviceErrorCode code) {

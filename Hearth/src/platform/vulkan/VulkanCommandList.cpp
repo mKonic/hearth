@@ -38,6 +38,18 @@ namespace hearth {
                       "is no acquired swapchain image outside the frame loop");
         m_InPass = true;
         m_CurrentTarget = static_cast<VulkanRenderTarget*>(desc.target);
+        // The swapchain a target-less pass draws into: the main one, or an extra window's.
+        if (desc.present) {
+            auto* extra = static_cast<VulkanDevice::ExtraSurface*>(desc.present);
+            HEARTH_ASSERT(extra->acquired, "a render pass into an extra window that has no image this frame (check Ready())");
+            m_PassSwapchain = extra->chain.get();
+            m_PassImage = extra->imageIndex;
+            m_PassTouched = &extra->touched;
+        } else {
+            m_PassSwapchain = m_Device.SwapchainImpl();
+            m_PassImage = m_ImageIndex;
+            m_PassTouched = &m_TouchedSwapchain;
+        }
 
         std::vector<VkRenderingAttachmentInfo> colorAttachments;
         VkImageView depthView = VK_NULL_HANDLE;
@@ -119,15 +131,15 @@ namespace hearth {
             width     = m_CurrentTarget->Width();
             height    = m_CurrentTarget->Height();
         } else {
-            auto* swapchain = m_Device.SwapchainImpl();
+            auto* swapchain = m_PassSwapchain;
             HEARTH_ASSERT(swapchain && swapchain->Valid(),
                           "no swapchain to render into: this device was created headless, so "
                           "every render pass must name a target");
 
             // The first pass of a frame takes the images from UNDEFINED; later passes in the
             // same frame keep what the earlier ones stored, the multisampled image included.
-            const bool first = !m_TouchedSwapchain;
-            Barrier(swapchain->Image(m_ImageIndex),
+            const bool first = !*m_PassTouched;
+            Barrier(swapchain->Image(m_PassImage),
                     first ? VK_IMAGE_LAYOUT_UNDEFINED : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -143,7 +155,7 @@ namespace hearth {
                         VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
             }
-            m_TouchedSwapchain = true;
+            *m_PassTouched = true;
 
             VkRenderingAttachmentInfo attachment{ VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO };
             attachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -153,10 +165,10 @@ namespace hearth {
             if (swapchain->MsaaView()) {
                 attachment.imageView          = swapchain->MsaaView();
                 attachment.resolveMode        = VK_RESOLVE_MODE_AVERAGE_BIT;
-                attachment.resolveImageView   = swapchain->View(m_ImageIndex);
+                attachment.resolveImageView   = swapchain->View(m_PassImage);
                 attachment.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             } else {
-                attachment.imageView = swapchain->View(m_ImageIndex);
+                attachment.imageView = swapchain->View(m_PassImage);
             }
             colorAttachments.push_back(attachment);
 
@@ -205,11 +217,11 @@ namespace hearth {
                 samples = m_CurrentTarget->Desc().samples;
                 framebuffer = m_CurrentTarget->Framebuffer();
             } else {
-                auto* swapchain = m_Device.SwapchainImpl();
+                auto* swapchain = m_PassSwapchain;
                 formats = { swapchain->VkColorFormat() };
                 depthFormat = ToVk(swapchain->DepthFormat());
                 samples = swapchain->Samples();
-                framebuffer = swapchain->Framebuffer(m_ImageIndex);
+                framebuffer = swapchain->Framebuffer(m_PassImage);
             }
 
             std::vector<VkClearValue> clears(formats.size() * (samples > 1 ? 2 : 1)

@@ -163,6 +163,17 @@ namespace hearth {
     // safe to call from several threads at once, which is what an asset loader wants. The
     // frame loop is not -- BeginFrame, the CommandList it returns, EndFrame and
     // SubmitImmediate belong to one thread.
+    // Another window this device presents to besides the main one (a dialog window on Android):
+    // its own swapchain, built with the main swapchain's formats so the same pipelines draw into
+    // it. Ready() says whether this frame acquired an image of it; draw into it only then.
+    class PresentSurface {
+    public:
+        virtual ~PresentSurface() = default;
+        virtual u32 Width() const = 0;
+        virtual u32 Height() const = 0;
+        virtual bool Ready() const = 0;
+    };
+
     class Device {
     public:
         virtual ~Device() = default;
@@ -223,6 +234,16 @@ namespace hearth {
         virtual void OnWindowResize(u32 width, u32 height) = 0;
         virtual void OnSurfaceLost() = 0;
         virtual void OnSurfaceRecreated(Surface& surface) = 0;
+
+        // Extra windows. BeginFrame acquires an image of each (one that is out of date is rebuilt
+        // and skips the frame), a render pass naming it in RenderPassDesc::present draws into it,
+        // and EndFrame presents every acquired one with the main swapchain in one present.
+        // Remove a surface before the native window it was made from goes away. Null when the
+        // surface could not be made.
+        // `transparent`: what is under the window shows where the frame's alpha is below one.
+        virtual PresentSurface* AddPresentSurface(Surface& surface, bool transparent = false) = 0;
+        virtual void RemovePresentSurface(PresentSurface* surface) = 0;
+        virtual void ResizePresentSurface(PresentSurface* surface, u32 width, u32 height) = 0;
 
         // True once the driver has reported the device gone: a reset, a hang, a suspend it did not
         // survive. Every handle this device handed out is invalid and nothing recovers in-process.

@@ -82,6 +82,25 @@ namespace hearth {
         VkCommandBuffer CurrentCommandBuffer() const;
         VulkanSwapchain* SwapchainImpl() const { return m_Swapchain.get(); }
 
+        PresentSurface* AddPresentSurface(Surface& surface, bool transparent) override;
+        void RemovePresentSurface(PresentSurface* surface) override;
+        void ResizePresentSurface(PresentSurface* surface, u32 width, u32 height) override;
+
+        // An extra window's chain and the image this frame acquired of it.
+        struct ExtraSurface final : PresentSurface {
+            Surface* surface = nullptr;
+            VkSurfaceKHR vk = VK_NULL_HANDLE;
+            Scope<VulkanSwapchain> chain;
+            std::vector<VkSemaphore> imageAvailable;   // one per frame in flight
+            u32 imageIndex = 0;
+            bool acquired = false;
+            bool touched = false;                      // drawn into this frame
+            ~ExtraSurface() override;
+            u32 Width() const override;
+            u32 Height() const override;
+            bool Ready() const override { return acquired; }
+        };
+
         // Samplers are deduplicated by their settings. A texture does not own one: a batcher with
         // four hundred glyph pages that all sample the same way would otherwise burn four hundred
         // sampler objects against maxSamplerAllocationCount, which on some drivers is 4000 and is
@@ -143,6 +162,7 @@ namespace hearth {
         std::string     m_PipelineCachePath;
 
         Scope<VulkanSwapchain>   m_Swapchain;
+        std::vector<Scope<ExtraSurface>> m_Extras;
         Scope<VulkanCommandList> m_CommandList;
         Scope<VulkanCommandList> m_ImmediateList;
 

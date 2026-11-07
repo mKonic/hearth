@@ -4,9 +4,13 @@
 
 namespace hearth {
 
+    class PresentSurface;
+
     struct RenderPassDesc {
-        // Null target renders into the swapchain image for this frame.
+        // Null target renders into the swapchain image for this frame: the main swapchain's, or
+        // with `present` that extra window's (it must be Ready()).
         RenderTarget* target = nullptr;
+        PresentSurface* present = nullptr;
         LoadOp loadOp = LoadOp::Clear;
         Color clearColor{ 0.0f, 0.0f, 0.0f, 1.0f };
         f32 clearDepth = 1.0f;
