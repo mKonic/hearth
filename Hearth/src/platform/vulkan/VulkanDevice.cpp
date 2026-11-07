@@ -1006,17 +1006,20 @@ namespace hearth {
                 indices.push_back(extra->imageIndex);
                 presentedExtras.push_back(extra.get());
             }
+            // One present per swapchain, each waiting on its own image's render-finished:
+            // Android's loader hands every swapchain of a multi-swapchain present all the wait
+            // semaphores, and the first one consumes them, so the next waits forever.
             std::vector<VkResult> results(chains.size(), VK_SUCCESS);
-            VkPresentInfoKHR present{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
-            present.waitSemaphoreCount = static_cast<u32>(signals.size());
-            present.pWaitSemaphores = signals.data();
-            present.swapchainCount = static_cast<u32>(chains.size());
-            present.pSwapchains = chains.data();
-            present.pImageIndices = indices.data();
-            present.pResults = results.data();
-
-            const VkResult whole = vkQueuePresentKHR(m_GraphicsQueue, &present);
-            const VkResult presented = chains.size() > 1 ? results[0] : whole;
+            for (size_t i = 0; i < chains.size(); ++i) {
+                VkPresentInfoKHR present{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
+                present.waitSemaphoreCount = 1;
+                present.pWaitSemaphores = &signals[i];
+                present.swapchainCount = 1;
+                present.pSwapchains = &chains[i];
+                present.pImageIndices = &indices[i];
+                results[i] = vkQueuePresentKHR(m_GraphicsQueue, &present);
+            }
+            const VkResult presented = results[0];
             // An extra window that went out of date (resized) is rebuilt for the next frame.
             for (size_t i = 0; i < presentedExtras.size(); ++i) {
                 const VkResult r = results[i + 1];
