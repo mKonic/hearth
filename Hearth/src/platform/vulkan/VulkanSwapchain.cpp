@@ -65,16 +65,17 @@ namespace hearth {
         if (width == 0 || height == 0) { m_Width = width; m_Height = height; return; }
 
         vkb::SwapchainBuilder builder{ m_Device.Physical(), m_Device.Raw(), m_Surface };
-        if (m_Transparent) {
-            VkSurfaceCapabilitiesKHR caps{};
-            if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_Device.Physical(), m_Surface, &caps) == VK_SUCCESS) {
-                if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR)
-                    builder.set_composite_alpha_flags(VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
-                else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
-                    builder.set_composite_alpha_flags(VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR);
-                else
-                    HEARTH_WARN("the surface supports no transparent composite alpha; it presents opaque");
-            }
+        VkSurfaceCapabilitiesKHR caps{};
+        const bool haveCaps = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_Device.Physical(), m_Surface, &caps) == VK_SUCCESS;
+        VkCompositeAlphaFlagBitsKHR alpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;   // vk-bootstrap's default
+        if (m_Transparent && haveCaps) {
+            if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR)
+                alpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+            else if (caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+                alpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+            else
+                HEARTH_WARN("the surface supports no transparent composite alpha; it presents opaque");
+            builder.set_composite_alpha_flags(alpha);
         }
 
         // UNORM, not SRGB. An SRGB swapchain makes the hardware encode on write, which
@@ -105,10 +106,40 @@ namespace hearth {
             return;
         }
 
+        vkb::Swapchain built = result.value();
+
+        // vk-bootstrap builds to the surface's currentExtent whenever it reports one. Android's
+        // can still be the old size right after the window resized (a dialog shrinking to its
+        // content), and a chain of the old size is scaled into the window. Android accepts any
+        // extent within the limits, so the chain is rebuilt at the size asked for.
+        if (haveCaps && (built.extent.width != width || built.extent.height != height)
+            && width >= caps.minImageExtent.width && width <= caps.maxImageExtent.width
+            && height >= caps.minImageExtent.height && height <= caps.maxImageExtent.height) {
+            VkSwapchainCreateInfoKHR info{ VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
+            info.surface          = m_Surface;
+            info.minImageCount    = built.requested_min_image_count;
+            info.imageFormat      = built.image_format;
+            info.imageColorSpace  = built.color_space;
+            info.imageExtent      = { width, height };
+            info.imageArrayLayers = 1;
+            info.imageUsage       = built.image_usage_flags;
+            info.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            info.preTransform     = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+            info.compositeAlpha   = alpha;
+            info.presentMode      = built.present_mode;
+            info.clipped          = VK_TRUE;
+            info.oldSwapchain     = built.swapchain;
+            VkSwapchainKHR resized = VK_NULL_HANDLE;
+            if (vkCreateSwapchainKHR(m_Device.Raw(), &info, nullptr, &resized) == VK_SUCCESS) {
+                vkDestroySwapchainKHR(m_Device.Raw(), built.swapchain, nullptr);
+                built.swapchain = resized;
+                built.extent    = { width, height };
+            }
+        }
+
         // Only now: the old chain had to stay alive for set_old_swapchain above.
         Destroy();
 
-        vkb::Swapchain built = result.value();
         m_Swapchain = built.swapchain;
         m_Format    = built.image_format;
         m_Width     = built.extent.width;
