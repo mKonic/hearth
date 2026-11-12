@@ -137,6 +137,11 @@ namespace hearth {
         // to what the device supports; Swapchain::Samples() says what was granted.
         Format swapchainDepthFormat = Format::Undefined;
         u32 swapchainSamples = 1;
+        // The main surface's swapchain shows what is under the window where the frame's alpha is
+        // below one (as AddPresentSurface's `transparent`). Where the platform also marks the
+        // surface opaque (an Android SurfaceView's OPAQUE format) alpha is ignored, so a host can
+        // switch per frame source without rebuilding the chain.
+        bool swapchainTransparent = false;
 
         // Refuse devices without descriptor indexing (DeviceCaps::descriptorIndexing) instead
         // of running without it. For a renderer whose shaders index texture arrays.

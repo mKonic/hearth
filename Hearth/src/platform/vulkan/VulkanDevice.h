@@ -190,6 +190,7 @@ namespace hearth {
         bool m_VSync      = true;
         Format m_SwapchainDepth = Format::Undefined;
         u32  m_SwapchainSamples = 1;
+        bool m_SwapchainTransparent = false;
         std::function<void(const FrameCapture&)> m_CaptureRequest;
         bool m_DeviceLost = false;
         // Set between OnSurfaceLost and OnSurfaceRecreated. Distinct from a zero-sized swapchain:

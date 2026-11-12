@@ -44,7 +44,7 @@ namespace hearth {
 
     VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         : m_Surface(desc.surface), m_VSync(desc.vsync),
-          m_SwapchainDepth(desc.swapchainDepthFormat), m_SwapchainSamples(desc.swapchainSamples) {
+          m_SwapchainDepth(desc.swapchainDepthFormat), m_SwapchainSamples(desc.swapchainSamples), m_SwapchainTransparent(desc.swapchainTransparent) {
         if (!InitVulkan(desc))   return;
         if (!InitAllocator())    return;
         if (!InitFrames())       return;
@@ -647,7 +647,7 @@ namespace hearth {
         u32 width = 0, height = 0;
         FramebufferSize(width, height);
         m_Swapchain = CreateScope<VulkanSwapchain>(*this, m_VkSurface, width, height, m_VSync,
-                                                   m_SwapchainDepth, m_SwapchainSamples);
+                                                   m_SwapchainDepth, m_SwapchainSamples, m_SwapchainTransparent);
         // A zero-sized surface is a minimized window, not a failure: the chain comes back when
         // the window does, and BeginFrame skips frames until then.
         if (!m_Swapchain->Valid() && width != 0 && height != 0) {
