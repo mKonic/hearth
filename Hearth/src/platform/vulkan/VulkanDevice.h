@@ -49,6 +49,7 @@ namespace hearth {
         void EndFrame() override;
         u32 FrameIndex() const override { return m_FrameIndex; }
         void WaitIdle() override;
+        void SavePipelineCache() override;
         void SubmitImmediate(const std::function<void(CommandList&)>& record) override;
         void CaptureNextFrame(std::function<void(const FrameCapture&)> done) override;
 
@@ -125,7 +126,6 @@ namespace hearth {
         std::vector<std::string> DescribeMissing(u32 floor, bool needIndexing) const;
         bool InitAllocator();
         void InitPipelineCache(const std::string& path);
-        void SavePipelineCache();
         VkDescriptorPool AddDescriptorPool();
         bool InitFrames();
         void DestroyFrames();

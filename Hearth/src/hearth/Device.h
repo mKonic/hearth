@@ -158,8 +158,9 @@ namespace hearth {
 
         // Where to keep the pipeline cache between runs. Empty means in-memory only, which
         // still helps a process that builds several similar pipelines but starts cold every
-        // launch. The file is written when the device is destroyed, and a stale or corrupt
-        // one is discarded rather than trusted -- the driver validates its own header.
+        // launch. The file is written when the device is destroyed and on SavePipelineCache, and
+        // a stale or corrupt one is discarded rather than trusted -- the driver validates its
+        // own header.
         std::string pipelineCachePath;
         bool vsync = true;
         std::string appName = "hearth";
@@ -227,6 +228,10 @@ namespace hearth {
         // vertex buffer, a uniform buffer) is safe to rewrite once BeginFrame returns non-null.
         virtual u32 FrameIndex() const = 0;
         virtual void WaitIdle() = 0;
+        // Writes the pipeline cache to DeviceDesc::pipelineCachePath now (it is also written when
+        // the device is destroyed). For platforms that end processes without destroying them,
+        // such as Android once an app is in the background. No-op without a path.
+        virtual void SavePipelineCache() {}
 
         // Records and submits work outside the frame loop, blocking until the GPU retires it.
         // For offscreen rendering that is not part of a presented frame -- a thumbnail, a frame
