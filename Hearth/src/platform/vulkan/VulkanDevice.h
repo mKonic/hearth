@@ -35,6 +35,9 @@ namespace hearth {
 
         Ref<Buffer>       CreateBuffer(const BufferDesc&) override;
         Ref<Texture>      CreateTexture(const TextureDesc&) override;
+        Ref<Texture>      ImportHardwareBuffer(void* hardwareBuffer) override;
+        // An imported texture's AHardwareBuffer reference ends (no-op off Android).
+        void ReleaseHardwareBuffer(void* hardwareBuffer);
         Ref<Shader>       CreateShader(const ShaderDesc&) override;
         Ref<Pipeline>     CreatePipeline(const PipelineDesc&) override;
         Ref<Pipeline>     CreateComputePipeline(const ComputePipelineDesc&) override;
@@ -191,6 +194,14 @@ namespace hearth {
         Format m_SwapchainDepth = Format::Undefined;
         u32  m_SwapchainSamples = 1;
         bool m_SwapchainTransparent = false;
+        // Hardware buffer import (Android): the property query, ownership from the producer, and
+        // a Y'CbCr conversion and sampler per distinct conversion.
+        void* m_GetHardwareBufferProperties = nullptr;   // PFN_vkGetAndroidHardwareBufferPropertiesANDROID
+        bool m_QueueFamilyForeign = false;
+        struct Conversion { u64 conversion = 0; VkSampler sampler = VK_NULL_HANDLE; };   // VkSamplerYcbcrConversion
+        std::unordered_map<u64, Conversion> m_Conversions;
+        void EnableHardwareBufferImport(void* chosen);   // vkb::PhysicalDevice*
+        void DestroyConversions();
         std::function<void(const FrameCapture&)> m_CaptureRequest;
         bool m_DeviceLost = false;
         // Set between OnSurfaceLost and OnSurfaceRecreated. Distinct from a zero-sized swapchain:

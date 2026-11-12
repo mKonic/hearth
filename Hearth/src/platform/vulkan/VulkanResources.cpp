@@ -204,8 +204,22 @@ namespace hearth {
                                             1, desc.maxAnisotropy);
     }
 
+    VulkanTexture::VulkanTexture(VulkanDevice& device, const TextureDesc& desc, VkImage image, VkDeviceMemory memory, VkImageView view,
+                                 VkSampler sampler, u64 conversionKey, void* hardwareBuffer)
+        : m_Device(device), m_Desc(desc), m_Image(image), m_View(view), m_Sampler(sampler), m_Memory(memory),
+          m_HardwareBuffer(hardwareBuffer), m_ConversionKey(conversionKey) {
+        m_Layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+
     VulkanTexture::~VulkanTexture() {
         // m_Sampler belongs to the device's cache and outlives this texture on purpose.
+        if (m_Memory) {
+            if (m_View)  vkDestroyImageView(m_Device.Raw(), m_View, nullptr);
+            if (m_Image) vkDestroyImage(m_Device.Raw(), m_Image, nullptr);
+            vkFreeMemory(m_Device.Raw(), m_Memory, nullptr);
+            m_Device.ReleaseHardwareBuffer(m_HardwareBuffer);
+            return;
+        }
         if (!m_Owned) return;
         if (m_View)  vkDestroyImageView(m_Device.Raw(), m_View, nullptr);
         if (m_Image) vmaDestroyImage(m_Device.Allocator(), m_Image, m_Allocation);
@@ -344,12 +358,22 @@ namespace hearth {
         if (!bindings.empty()) {
             std::vector<VkDescriptorSetLayoutBinding> vkBindings;
             std::vector<VkDescriptorBindingFlags> flags;
+            // Immutable samplers (a Y'CbCr conversion's): stable storage for the pointers.
+            std::vector<VkSampler> immutable(bindings.size(), VK_NULL_HANDLE);
             vkBindings.reserve(bindings.size());
             flags.reserve(bindings.size());
 
-            for (const auto& b : bindings) {
+            for (std::size_t i = 0; i < bindings.size(); ++i) {
+                const auto& b = bindings[i];
+                const VkSampler* fixed = nullptr;
+                if (b.immutableSampler) {
+                    HEARTH_ASSERT(b.type == BindingType::SampledTexture && b.count == 1,
+                                  "an immutable sampler fixes one sampled-texture slot");
+                    immutable[i] = static_cast<const VulkanTexture&>(*b.immutableSampler).Sampler();
+                    fixed = &immutable[i];
+                }
                 vkBindings.push_back({ b.binding, ToVk(b.type), b.count,
-                                       ToVkStageFlags(b.stages), nullptr });
+                                       ToVkStageFlags(b.stages), fixed });
                 // An array binding may be left half-written, so PARTIALLY_BOUND always.
                 // UPDATE_AFTER_BIND -- which is what lets a renderer that discovers a texture
                 // mid-scene rewrite the array without waiting for every frame using it to

@@ -63,6 +63,7 @@ namespace hearth {
         while (!m_Extras.empty()) RemovePresentSurface(m_Extras.back().get());
         m_Swapchain.reset();
         DestroyFrames();
+        DestroyConversions();
         for (auto& [key, sampler] : m_Samplers) vkDestroySampler(m_Device, sampler, nullptr);
         for (auto& [key, pass] : m_RenderPasses) vkDestroyRenderPass(m_Device, pass, nullptr);
         if (m_ImmediateFence) vkDestroyFence(m_Device, m_ImmediateFence, nullptr);
@@ -298,6 +299,7 @@ namespace hearth {
 
         for (const char* ext : desc.optionalDeviceExtensions)
             if (chosen.enable_extension_if_present(ext)) m_Caps.enabledOptionalExtensions.emplace_back(ext);
+        EnableHardwareBufferImport(&chosen);
 
         // ---- optional features ---------------------------------------------------------------
         // Every one of these is required of a Vulkan 1.3 device, so on one this narrows nothing.

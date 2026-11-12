@@ -51,6 +51,9 @@ namespace hearth {
         u32 maxTexturesPerBindGroup = 0;
         // Whether DepthBias::clamp is honoured.
         bool depthBiasClamp = false;
+        // ImportHardwareBuffer works: Android with VK_ANDROID_external_memory_android_hardware_buffer
+        // and sampler Y'CbCr conversion.
+        bool hardwareBufferImport = false;
         u32 framesInFlight = 2;
 
         // How render passes are recorded. True: dynamic rendering, core in 1.3 or through
@@ -195,6 +198,15 @@ namespace hearth {
 
         virtual Ref<Buffer>       CreateBuffer(const BufferDesc&) = 0;
         virtual Ref<Texture>      CreateTexture(const TextureDesc&) = 0;
+        // Android: a sampled texture over an AHardwareBuffer (AHardwareBuffer*), which it holds a
+        // reference to for its life -- a camera or video frame, another API's rendering, an
+        // AImageReader image. Its content is whatever the producer last wrote; the caller keeps
+        // the buffer from being reused (an AImage stays acquired) until frames that sampled it
+        // retire. A buffer in an implementation-defined format (a decoder's YUV) samples through
+        // a Y'CbCr conversion: Texture::SamplerConversionKey() is then non-zero, and a pipeline
+        // binds it only on a slot whose BindingSlot::immutableSampler has the same key. Null where
+        // Caps().hardwareBufferImport is false or the buffer cannot be imported.
+        virtual Ref<Texture>      ImportHardwareBuffer(void* hardwareBuffer) { (void)hardwareBuffer; return nullptr; }
         // Convenience: a solid 1x1 texture in 0xAABBGGRR order. Every batcher needs one so that
         // untextured geometry can sample pure white and show only its vertex colour.
         Ref<Texture> CreateSolidTexture(u32 rgba);

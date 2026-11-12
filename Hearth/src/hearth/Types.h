@@ -14,6 +14,8 @@
 // decisions in it -- not an enum value that was reserved years earlier and predicted them wrong.
 
 namespace hearth {
+    class Texture;
+
 
     enum class Format : u8 {
         Undefined = 0,
@@ -115,6 +117,10 @@ namespace hearth {
         // the limit is a property of the device, not of the renderer.
         u32 count = 1;
         u8  stages = 0;                // bitmask over ShaderStage, via StageBit
+        // A sampled-texture slot (count 1) fixed to this texture's sampler, its Y'CbCr
+        // conversion included: what a texture with a SamplerConversionKey() needs. The slot then
+        // takes any texture with the same key.
+        Ref<Texture> immutableSampler;
     };
 
     constexpr u8 StageBit(ShaderStage s) { return static_cast<u8>(1u << static_cast<u8>(s)); }

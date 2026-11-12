@@ -36,6 +36,11 @@ namespace hearth {
         VulkanTexture(VulkanDevice& device, const TextureDesc& desc);
         // Wraps an image this object does not own (a swapchain image handed to a debug view).
         VulkanTexture(VulkanDevice& device, const TextureDesc& desc, VkImage image, VkImageView view);
+        // An imported hardware buffer (ImportHardwareBuffer): owns the image, its dedicated
+        // memory and view, and a reference to the buffer; the sampler (and its Y'CbCr
+        // conversion, when `conversionKey` is not 0) belongs to the device's cache.
+        VulkanTexture(VulkanDevice& device, const TextureDesc& desc, VkImage image, VkDeviceMemory memory, VkImageView view,
+                      VkSampler sampler, u64 conversionKey, void* hardwareBuffer);
         ~VulkanTexture() override;
 
         void Upload(const void* pixels, u64 size) override;
@@ -45,6 +50,7 @@ namespace hearth {
         u32 Height() const override { return m_Desc.height; }
         u32 MipLevels() const override { return m_MipLevels; }
         const TextureDesc& Desc() const override { return m_Desc; }
+        u64 SamplerConversionKey() const override { return m_ConversionKey; }
 
         VkImage       Image()   const { return m_Image; }
         VkImageView   View()    const { return m_View; }
@@ -74,6 +80,9 @@ namespace hearth {
         VmaAllocation m_Allocation = nullptr;
         VkImageLayout m_Layout = VK_IMAGE_LAYOUT_UNDEFINED;
         bool          m_Owned = true;
+        VkDeviceMemory m_Memory = VK_NULL_HANDLE;   // an imported buffer's memory
+        void*         m_HardwareBuffer = nullptr;    // AHardwareBuffer*, released with the texture
+        u64           m_ConversionKey = 0;
         u32           m_Generation = 0;
     };
 

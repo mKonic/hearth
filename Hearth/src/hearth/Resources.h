@@ -62,6 +62,9 @@ namespace hearth {
         virtual u32 Height() const = 0;
         virtual u32 MipLevels() const = 0;
         virtual const TextureDesc& Desc() const = 0;
+        // Non-zero for a texture that samples through a Y'CbCr conversion (an imported hardware
+        // buffer in an external format); equal keys share a conversion, and so a pipeline.
+        virtual u64 SamplerConversionKey() const { return 0; }
 
         f32 AspectRatio() const {
             return Height() ? static_cast<f32>(Width()) / static_cast<f32>(Height()) : 1.0f;
