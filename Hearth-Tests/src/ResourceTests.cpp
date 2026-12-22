@@ -106,6 +106,23 @@ void RunResourceTests() {
         texture->Upload(pixels.data(), pixels.size());
     }
 
+    {
+        // Coverage: one byte a pixel. Two regions in one upload, the second's pixels after the
+        // first's, at an offset that is no multiple of four.
+        TextureDesc desc;
+        desc.width = desc.height = 8;
+        desc.format    = Format::R8_UNORM;
+        desc.alphaOnly = true;
+        desc.cleared   = true;
+        desc.debugName = "coverage";
+        auto texture = gpu.CreateTexture(desc);
+        CHECK(vk::ImageLayout(*texture) == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        std::vector<u8> pixels(3 * 3 + 5 * 2, 0x80);
+        const TextureRegion regions[] = { { 0, 0, 3, 3 }, { 3, 4, 5, 2 } };
+        texture->UploadRegions(pixels.data(), regions);
+        CHECK(vk::ImageLayout(*texture) == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+
     Section("render targets");
 
     {

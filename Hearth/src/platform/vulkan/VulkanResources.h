@@ -45,6 +45,7 @@ namespace hearth {
 
         void Upload(const void* pixels, u64 size) override;
         void UploadRegion(const void* pixels, u32 x, u32 y, u32 w, u32 h) override;
+        void UploadRegions(const void* pixels, std::span<const TextureRegion> regions) override;
         void UploadLayer(const void* pixels, u64 size, u32 layer) override;
         u32 Width()  const override { return m_Desc.width; }
         u32 Height() const override { return m_Desc.height; }
@@ -67,7 +68,7 @@ namespace hearth {
         void Create();
         // Copies `pixels` into `layer`, then rebuilds the mip chain for that layer if there
         // is one. Both upload paths funnel here.
-        void UploadInto(const void* pixels, u32 x, u32 y, u32 w, u32 h, u32 layer);
+        void UploadInto(const void* pixels, std::span<const TextureRegion> regions, u32 layer);
         void GenerateMips(VkCommandBuffer cmd, u32 layer);
 
         VulkanDevice& m_Device;

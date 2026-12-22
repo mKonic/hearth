@@ -171,6 +171,8 @@ namespace hearth {
                       : desc.kind == TextureKind::Texture2DArray ? VK_IMAGE_VIEW_TYPE_2D_ARRAY
                                                                  : VK_IMAGE_VIEW_TYPE_2D;
         view.format   = info.format;
+        if (desc.alphaOnly)
+            view.components = { VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_ONE, VK_COMPONENT_SWIZZLE_R };
         view.subresourceRange = { static_cast<VkImageAspectFlags>(
                                       depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT),
                                   0, m_MipLevels, 0, layers };
@@ -190,6 +192,20 @@ namespace hearth {
                                    VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_ASPECT_COLOR_BIT);
             });
             m_Layout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+
+        if (desc.cleared) {
+            HEARTH_ASSERT(!depth, "a depth texture is cleared by its render pass");
+            const VkImageLayout settled = desc.usage == TextureUsage::Storage ? VK_IMAGE_LAYOUT_GENERAL
+                                                                              : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            m_Device.ImmediateSubmitRaw([&](VkCommandBuffer cmd) {
+                TransitionImageRaw(cmd, m_Image, m_Layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT);
+                const VkClearColorValue zero{};
+                const VkImageSubresourceRange all{ VK_IMAGE_ASPECT_COLOR_BIT, 0, m_MipLevels, 0, layers };
+                vkCmdClearColorImage(cmd, m_Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &all);
+                TransitionImageRaw(cmd, m_Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, settled, VK_IMAGE_ASPECT_COLOR_BIT);
+            });
+            m_Layout = settled;
         }
 
         SetObjectName(m_Device.Raw(), m_Image, desc.debugName);
@@ -230,7 +246,8 @@ namespace hearth {
         HEARTH_ASSERT(size >= expected,
                       "upload of {} bytes is short of the {} bytes {}x{} {} needs",
                       size, expected, m_Desc.width, m_Desc.height, FormatName(m_Desc.format));
-        UploadInto(pixels, 0, 0, m_Desc.width, m_Desc.height, 0);
+        const TextureRegion all{ 0, 0, m_Desc.width, m_Desc.height };
+        UploadInto(pixels, { &all, 1 }, 0);
     }
 
     void VulkanTexture::UploadLayer(const void* pixels, u64 size, u32 layer) {
@@ -241,19 +258,35 @@ namespace hearth {
         HEARTH_ASSERT(size >= expected,
                       "layer upload of {} bytes is short of the {} bytes a layer needs",
                       size, expected);
-        UploadInto(pixels, 0, 0, m_Desc.width, m_Desc.height, layer);
+        const TextureRegion all{ 0, 0, m_Desc.width, m_Desc.height };
+        UploadInto(pixels, { &all, 1 }, layer);
     }
 
     void VulkanTexture::UploadRegion(const void* pixels, u32 x, u32 y, u32 w, u32 h) {
-        UploadInto(pixels, x, y, w, h, 0);
+        const TextureRegion one{ x, y, w, h };
+        UploadInto(pixels, { &one, 1 }, 0);
     }
 
-    void VulkanTexture::UploadInto(const void* pixels, u32 x, u32 y, u32 w, u32 h, u32 layer) {
-        HEARTH_ASSERT(x + w <= m_Desc.width && y + h <= m_Desc.height,
-                      "region {}x{} at ({},{}) falls outside the {}x{} texture '{}'",
-                      w, h, x, y, m_Desc.width, m_Desc.height, m_Desc.debugName);
+    void VulkanTexture::UploadRegions(const void* pixels, std::span<const TextureRegion> regions) {
+        if (!regions.empty()) UploadInto(pixels, regions, 0);
+    }
 
-        const u64 bytes = u64(w) * h * FormatSize(m_Desc.format);
+    void VulkanTexture::UploadInto(const void* pixels, std::span<const TextureRegion> regions, u32 layer) {
+        std::vector<VkBufferImageCopy> copies;
+        copies.reserve(regions.size());
+        u64 bytes = 0;
+        for (const TextureRegion& r : regions) {
+            HEARTH_ASSERT(r.x + r.w <= m_Desc.width && r.y + r.h <= m_Desc.height,
+                          "region {}x{} at ({},{}) falls outside the {}x{} texture '{}'",
+                          r.w, r.h, r.x, r.y, m_Desc.width, m_Desc.height, m_Desc.debugName);
+            VkBufferImageCopy copy{};
+            copy.bufferOffset = bytes;
+            copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, layer, 1 };
+            copy.imageOffset = { static_cast<i32>(r.x), static_cast<i32>(r.y), 0 };
+            copy.imageExtent = { r.w, r.h, 1 };
+            copies.push_back(copy);
+            bytes += u64(r.w) * r.h * FormatSize(m_Desc.format);
+        }
         VulkanBuffer staging(m_Device, BufferDesc{ bytes, BufferUsage::Staging,
                                                    MemoryKind::HostVisible, "texture-staging" });
         std::memcpy(staging.Map(), pixels, bytes);
@@ -268,12 +301,8 @@ namespace hearth {
             TransitionImageRaw(cmd, m_Image, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                                VK_IMAGE_ASPECT_COLOR_BIT);
 
-            VkBufferImageCopy copy{};
-            copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, layer, 1 };
-            copy.imageOffset = { static_cast<i32>(x), static_cast<i32>(y), 0 };
-            copy.imageExtent = { w, h, 1 };
-            vkCmdCopyBufferToImage(cmd, staging.Raw(), m_Image,
-                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+            vkCmdCopyBufferToImage(cmd, staging.Raw(), m_Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   static_cast<u32>(copies.size()), copies.data());
 
             if (m_MipLevels > 1) {
                 GenerateMips(cmd, layer);   // leaves every level in TRANSFER_SRC

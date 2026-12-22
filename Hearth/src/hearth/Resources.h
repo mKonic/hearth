@@ -2,6 +2,8 @@
 
 #include "hearth/Types.h"
 
+#include <span>
+
 namespace hearth {
 
     // Resource interfaces are virtual at *resource* granularity, never per draw. A frame is a
@@ -47,14 +49,25 @@ namespace hearth {
         // hardware that offers 8 gives 8 rather than failing. Only meaningful with mipmaps.
         f32 maxAnisotropy = 1.0f;
 
+        // A texture of one channel read as white with that channel as its alpha: coverage, in a
+        // quarter of the memory of RGBA.
+        bool alphaOnly = false;
+
+        // Starts as zeros. Without it there is no telling what is in it until an upload.
+        bool cleared = false;
+
         std::string debugName;
     };
+
+    struct TextureRegion { u32 x = 0, y = 0, w = 0, h = 0; };
 
     class Texture {
     public:
         virtual ~Texture() = default;
         virtual void Upload(const void* pixels, u64 size) = 0;
         virtual void UploadRegion(const void* pixels, u32 x, u32 y, u32 w, u32 h) = 0;
+        // Several at once, for one wait on the GPU: the pixels of each follow those of the one before.
+        virtual void UploadRegions(const void* pixels, std::span<const TextureRegion> regions) = 0;
         // One layer of an array or one face of a cube. Face order for a cube is +X, -X, +Y,
         // -Y, +Z, -Z.
         virtual void UploadLayer(const void* pixels, u64 size, u32 layer) = 0;
