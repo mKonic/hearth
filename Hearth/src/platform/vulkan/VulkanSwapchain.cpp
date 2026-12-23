@@ -4,6 +4,8 @@
 
 #include <VkBootstrap.h>
 
+#include <algorithm>
+
 namespace hearth {
 
     VulkanSwapchain::VulkanSwapchain(VulkanDevice& device, VkSurfaceKHR surface,
@@ -77,6 +79,12 @@ namespace hearth {
                 HEARTH_WARN("the surface supports no transparent composite alpha; it presents opaque");
             builder.set_composite_alpha_flags(alpha);
         }
+
+#ifdef __ANDROID__
+        // Four images, as Android's own window drawing keeps, or the fewest the surface takes if that is more.
+        // vk-bootstrap's default is one above the fewest: five on a fast display, each a whole screen of memory.
+        if (haveCaps) builder.set_desired_min_image_count(std::min(caps.minImageCount + 1, std::max(4u, caps.minImageCount)));
+#endif
 
         // UNORM, not SRGB. An SRGB swapchain makes the hardware encode on write, which
         // double-encodes anything already authored in sRGB -- the common case for 2D art. A
