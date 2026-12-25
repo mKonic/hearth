@@ -55,6 +55,9 @@ namespace hearth {
 
         // Starts as zeros. Without it there is no telling what is in it until an upload.
         bool cleared = false;
+        // Memory of its own, exactly its size, instead of a part of a shared block: for a large
+        // texture that is made once and kept.
+        bool ownMemory = false;
 
         std::string debugName;
     };

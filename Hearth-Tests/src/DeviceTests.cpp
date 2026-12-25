@@ -32,6 +32,13 @@ void RunDeviceTests() {
     // a format nothing can render into.
     CHECK(gpu.GetSwapchain() == nullptr);
     CHECK(gpu.SwapchainFormat() == Format::Undefined);
+    {
+        // Made ahead of its window: pipelines are built for the format it was told to expect.
+        DeviceDesc early;
+        early.expectedSwapchainFormat = Format::RGBA8_UNORM;
+        auto device = CreateDevice(early);
+        CHECK(device && !device->GetSwapchain() && device->SwapchainFormat() == Format::RGBA8_UNORM);
+    }
 
     CHECK(!gpu.DeviceLost());
 

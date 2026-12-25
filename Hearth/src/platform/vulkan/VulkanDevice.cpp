@@ -45,6 +45,7 @@ namespace hearth {
     VulkanDevice::VulkanDevice(const DeviceDesc& desc)
         : m_Surface(desc.surface), m_VSync(desc.vsync),
           m_SwapchainDepth(desc.swapchainDepthFormat), m_SwapchainSamples(desc.swapchainSamples), m_SwapchainTransparent(desc.swapchainTransparent) {
+        m_ExpectedSwapchainFormat = desc.expectedSwapchainFormat;
         if (!InitVulkan(desc))   return;
         if (!InitAllocator())    return;
         if (!InitFrames())       return;
@@ -476,6 +477,14 @@ namespace hearth {
         info.instance         = m_Instance;
         info.vulkanApiVersion = m_ApiVersion;
         info.pVulkanFunctions = &fns;
+#ifdef __ANDROID__
+        // A phone's kernel clears memory as it hands it out, on the thread that asks: about 0.6 ms
+        // a megabyte. VMA's default blocks (256 MB, the first an eighth of it) cost a cold start
+        // 20 ms for each kind of memory. With these the first is 2 MB, and the next ones grow.
+        // Not smaller: what is over half a block gets memory of its own, cleared each time, and a
+        // list of pictures that scrolls would pay that for every row instead of reusing blocks.
+        info.preferredLargeHeapBlockSize = 16ull * 1024 * 1024;
+#endif
         HEARTH_VK_CHECK(vmaCreateAllocator(&info, &m_Allocator));
 
         AddDescriptorPool();

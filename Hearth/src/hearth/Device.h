@@ -156,6 +156,11 @@ namespace hearth {
         // change first.
         std::vector<const char*> optionalDeviceExtensions;
 
+        // For a device made before its window (surface null, OnSurfaceRecreated attaches it): what
+        // SwapchainFormat() says until then, so pipelines can be built meanwhile. The surface may
+        // still pick another: compare once it is attached.
+        Format expectedSwapchainFormat = Format::Undefined;
+
         // Where to keep the pipeline cache between runs. Empty means in-memory only, which
         // still helps a process that builds several similar pipelines but starts cold every
         // launch. The file is written when the device is destroyed and on SavePipelineCache, and
@@ -190,11 +195,11 @@ namespace hearth {
         virtual const DeviceCaps& Caps() const = 0;
         virtual Swapchain* GetSwapchain() = 0;
 
-        // The format to build a pipeline against when it renders into the swapchain. Undefined
-        // when headless.
+        // The format to build a pipeline against when it renders into the swapchain. Without one,
+        // DeviceDesc::expectedSwapchainFormat (Undefined unless set).
         Format SwapchainFormat() {
             auto* sc = GetSwapchain();
-            return sc ? sc->ColorFormat() : Format::Undefined;
+            return sc ? sc->ColorFormat() : m_ExpectedSwapchainFormat;
         }
 
         virtual Ref<Buffer>       CreateBuffer(const BufferDesc&) = 0;
@@ -271,6 +276,9 @@ namespace hearth {
         // survive. Every handle this device handed out is invalid and nothing recovers in-process.
         // Poll it to say so once and exit, rather than spinning on a window that cannot draw.
         virtual bool DeviceLost() const = 0;
+
+    protected:
+        Format m_ExpectedSwapchainFormat = Format::Undefined;
     };
 
     enum class DeviceErrorCode : u8 {

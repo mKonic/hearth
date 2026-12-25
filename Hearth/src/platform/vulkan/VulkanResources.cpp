@@ -162,6 +162,7 @@ namespace hearth {
 
         VmaAllocationCreateInfo alloc{};
         alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+        if (desc.ownMemory) alloc.flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
         HEARTH_VK_CHECK(vmaCreateImage(m_Device.Allocator(), &info, &alloc,
                                        &m_Image, &m_Allocation, nullptr));
 
