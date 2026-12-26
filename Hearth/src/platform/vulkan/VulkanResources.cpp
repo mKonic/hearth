@@ -148,7 +148,7 @@ namespace hearth {
         info.samples     = VK_SAMPLE_COUNT_1_BIT;
         info.tiling      = VK_IMAGE_TILING_OPTIMAL;
         info.usage       = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        if (m_MipLevels > 1) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (m_MipLevels > 1 || desc.copySource) info.usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         if (desc.kind == TextureKind::Cube) info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
         if (desc.usage == TextureUsage::Storage) info.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
         if (target && desc.usage != TextureUsage::Storage) {

@@ -44,6 +44,8 @@ namespace hearth {
         // resamples across texels every frame, which is what makes small text and distant
         // sprites look like they are crawling rather than merely small.
         bool generateMipmaps = false;
+        // Native code may copy or blit out of it (render targets and mipped textures always can).
+        bool copySource = false;
 
         // 1 disables anisotropic filtering. Clamped to the device limit, so asking for 16 on
         // hardware that offers 8 gives 8 rather than failing. Only meaningful with mipmaps.
